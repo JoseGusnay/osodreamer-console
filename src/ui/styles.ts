@@ -27,11 +27,29 @@ export const STYLES = `
 
 
 .odc__panel { 
-    display: none; position: fixed; bottom: 0; left: 0; width: 100%; height: 60dvh; max-height: 80dvh;
+    display: flex; position: fixed; bottom: 0; left: 0; width: 100%; height: 60dvh; max-height: 80dvh;
     background: var(--odc-bg); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
     border-top: 1px solid var(--odc-border); border-top-left-radius: 18px; border-top-right-radius: 18px;
     flex-direction: column; z-index: 2147483646; color: var(--odc-text); box-shadow: 0 -10px 40px rgba(0,0,0,0.3);
     overflow: hidden;
+    
+    transform: translateY(120%) scale(0.96);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s cubic-bezier(0.32, 0.72, 0, 1), transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.odc__panel--open {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+    pointer-events: auto;
+}
+
+@keyframes odc-fade-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.odc__row-anim {
+    animation: odc-fade-in 0.2s ease-out forwards;
 }
 
 

@@ -140,7 +140,7 @@ export class Renderer {
 
     toggle() {
         this.store.state.isOpen = !this.store.state.isOpen;
-        this.dom.panel.style.display = this.store.state.isOpen ? 'flex' : 'none';
+        this.dom.panel.classList.toggle('odc__panel--open', this.store.state.isOpen);
         if (this.store.state.isOpen) this.render();
     }
 
@@ -240,7 +240,7 @@ export class Renderer {
 
     renderLogRow(log: LogEntry) {
         const row = document.createElement('div');
-        row.className = `odc__row odc__row--${log.type}`;
+        row.className = `odc__row odc__row--${log.type} odc__row-anim`;
         const timeStr = log.time.toLocaleTimeString([], { hour12: false }).split(' ')[0];
 
         let html = `<span class="odc__time">${timeStr}</span>`;
@@ -277,7 +277,7 @@ export class Renderer {
 
     renderNetRow(req: NetworkRequest) {
         const row = document.createElement('div');
-        row.className = 'odc__net';
+        row.className = 'odc__net odc__row-anim';
         const stClass = (Number(req.status) >= 200 && Number(req.status) < 300) ? 'odc__status--ok' : 'odc__status--err';
         const dur = req.duration > 0 ? `${req.duration}ms` : '...';
 
