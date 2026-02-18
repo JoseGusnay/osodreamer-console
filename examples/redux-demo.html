@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OsoDreamer Console - Redux Demo</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/redux/4.2.1/redux.min.js"></script>
+    <style>
+        body {
+            font-family: system-ui;
+            background: #09090b;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .card {
+            background: #18181b;
+            padding: 2rem;
+            border-radius: 1rem;
+            border: 1px solid #27272a;
+            text-align: center;
+        }
+
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            font-weight: 600;
+            margin: 0.5rem;
+        }
+
+        button:hover {
+            background: #2563eb;
+        }
+
+        .count {
+            font-size: 3rem;
+            font-weight: bold;
+            margin: 1rem 0;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="card">
+        <h1>Redux Counter</h1>
+        <div class="count" id="counter">0</div>
+        <button
+            onclick="if(window.store) store.dispatch({type: 'INCREMENT'}); else alert('¡Espera! El store aún no carga. Asegúrate de usar Vite (npm run dev)')">Increment</button>
+        <button onclick="if(window.store) store.dispatch({type: 'DECREMENT'})">Decrement</button>
+        <button onclick="if(window.store) store.dispatch({type: 'RESET'})">Reset</button>
+    </div>
+
+    <!-- Import console - In a real app this would be your dist bundle -->
+    <script type="module">
+        async function initDemo() {
+            try {
+                // We use dynamic imports to catch loading errors better
+                const { default: OsoDreamerConsole } = await import('../src/index.ts');
+                const { ReduxPlugin } = await import('../src/plugins/redux.ts');
+
+                // 1. Setup Redux
+                const initialState = { count: 0 };
+                function reducer(state = initialState, action) {
+                    switch (action.type) {
+                        case 'INCREMENT': return { ...state, count: state.count + 1 };
+                        case 'DECREMENT': return { ...state, count: state.count - 1 };
+                        case 'RESET': return { ...state, count: 0 };
+                        default: return state;
+                    }
+                }
+
+                // 2. Initialize Console and Plugin
+                const consoleInstance = new OsoDreamerConsole();
+                const reduxPlugin = new ReduxPlugin();
+
+                // 3. Create Store with Middleware
+                const store = Redux.createStore(
+                    reducer,
+                    Redux.applyMiddleware(reduxPlugin.getMiddleware())
+                );
+
+                window.store = store;
+                consoleInstance.use(reduxPlugin);
+
+                // Update UI
+                store.subscribe(() => {
+                    const counterEl = document.getElementById('counter');
+                    if (counterEl) counterEl.textContent = store.getState().count;
+                });
+
+                console.log("Redux Demo Initialized");
+            } catch (err) {
+                console.error("Error loading demo:", err);
+                const errorDiv = document.createElement('div');
+                errorDiv.style.cssText = "position:fixed; top:20px; background:#ef4444; color:white; padding:15px; border-radius:8px; width:80%; max-width:500px; z-index:9999; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);";
+                errorDiv.innerHTML = `
+                    <h3 style="margin-top:0">⚠️ Error de Entorno</h3>
+                    <p>No se pueden cargar archivos <code>.ts</code> directamente en el navegador.</p>
+                    <p><strong>Para arreglarlo:</strong></p>
+                    <ol>
+                        <li>Ejecuta <code>npm run dev</code> en la consola de VS Code.</li>
+                        <li>Haz clic en el link <code>http://localhost:5173/examples/redux-demo.html</code> que aparecerá.</li>
+                    </ol>
+                `;
+                document.body.appendChild(errorDiv);
+            }
+        }
+        initDemo();
+    </script>
+</body>
+
+</html>
