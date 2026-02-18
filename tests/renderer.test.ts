@@ -20,15 +20,15 @@ describe('Renderer', () => {
 
     test('toggles panel visibility', () => {
         const panel = document.getElementById('odc-panel') as HTMLElement;
-        expect(panel.style.display).toBe('');
+        expect(panel.classList.contains('odc__panel--open')).toBe(false);
 
         renderer.toggle();
         expect(store.state.isOpen).toBe(true);
-        expect(panel.style.display).toBe('flex');
+        expect(panel.classList.contains('odc__panel--open')).toBe(true);
 
         renderer.toggle();
         expect(store.state.isOpen).toBe(false);
-        expect(panel.style.display).toBe('none');
+        expect(panel.classList.contains('odc__panel--open')).toBe(false);
     });
 
     test('switches tabs', () => {
