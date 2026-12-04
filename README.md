@@ -11,12 +11,12 @@ Perfecta para depuración en móvil, entornos de staging o pruebas en dispositiv
 ## Características
 
 - 🖥️ **Consola Virtual**: Captura `console.log`, `warn`, `error`, e `info` con **Deduplicación** y **Stack Traces de Error**.
-- 🌐 **Inspector de Red**: Intercepta peticiones `Fetch` y `XHR` con detalles de cabeceras y cuerpo.
+- 🌐 **Inspector de Red**: Intercepta peticiones `Fetch` y `XHR` con URL, cabeceras y cuerpos; copia la URL o la petición como cURL.
 - 🃏 **Sistema de Mocking**: Crea, alterna y gestiona mocks de red directamente desde la UI o código.
 - ⚡ **Monitor del Sistema**: Rastreo de FPS y uso de Memoria en tiempo real.
 - 💾 **Visor de Almacenamiento**: Ve y gestiona `localStorage` y `sessionStorage`.
 - 🎨 **Totalmente Personalizable**: Soporte para temas y botón disparador arrastrable.
-- 📱 **Optimizado para Móvil**: Interfaz amigable al tacto.
+- 📱 **Pensado para el celular**: Botones de 44 px, textos legibles, sin diálogos nativos (funciona dentro de webviews de Android e iOS), copiar sin HTTPS, borrar con **Deshacer** y un botón para agrandar el panel a pantalla completa.
 - 🧩 **Sitios dentro de iframes**: Una shell que muestra otros sitios en un `<iframe>` ve en su panel la consola, los errores y la red de todos ellos, separados por sitio y por paso. Ver [Sitios dentro de iframes](#sitios-dentro-de-iframes-shell--agente-).
 - 🌍 **Español e inglés**: Opción `locale`.
 - 🔌 **Plugins**: Agrega pestañas propias al panel con `use()`.
@@ -158,13 +158,19 @@ consola.store.removeMock('mock-error');
 También puedes gestionar mocks visualmente sin escribir código:
 
 1. Abre la Consola y navega a la pestaña **Mocks**.
-2. Haz clic en el botón **+ Add** en la cabecera.
-3. Rellena los campos:
-    - **URL Pattern**: Parte de la URL a coincidir (e.g., `/api`).
-    - **Status Code**: Estado HTTP (e.g., `200`, `404`).
-    - **Response JSON**: El cuerpo a devolver (e.g., `{"ok":true}`).
-4. Usa el botón **ON/OFF** para habilitar o deshabilitar reglas específicas al instante.
-5. Haz clic en cualquier fila de mock para inspeccionar el cuerpo completo de la respuesta.
+2. Toca **Nuevo mock** y completa el formulario (dentro del panel, sin ventanas del navegador):
+    - **Método**: uno en particular o *Todos*.
+    - **La URL contiene**: parte de la dirección que debe coincidir (por ejemplo `/api/login`).
+    - **Código de estado**: entre `200` y `599`.
+    - **Respuesta**: JSON o texto. Si no es JSON válido se avisa y se envía como texto; con `204`, `205` o `304` no se envía cuerpo.
+    - **Demora (ms)**: espera antes de responder, para simular una red lenta.
+3. Usa el interruptor de cada fila para activarlo o desactivarlo al instante.
+4. Toca una fila para editarla o eliminarla.
+
+Atajo: en **Red**, abre una petición y toca **Simular esta respuesta**. El formulario se abre ya lleno con su
+método, su URL, su estado y su respuesta: cambia lo que necesites y guarda.
+
+Borrar la consola, la red, los mocks o un almacenamiento es inmediato y muestra **Deshacer** por unos segundos.
 
 ## Plugins (pestañas propias) 🔌
 
