@@ -21,3 +21,6 @@ yarn-error.log*
 .env.local
 .vscode/
 Thumbs.db
+
+# Paquetes generados con npm pack
+*.tgz
