@@ -41,6 +41,18 @@ export interface ConsoleConfig {
     trigger?: TriggerConfig;
 }
 
+export interface PluginMetadata {
+    id: string;
+    name: string;
+    tabId: string;
+}
+
+export interface Plugin {
+    metadata: PluginMetadata;
+    init(console: any): void;
+    render(container: HTMLElement): void;
+}
+
 export interface MockRule {
     id: string;
     active: boolean;

@@ -1,5 +1,5 @@
 import { Store } from '../store';
-import { LogEntry, NetworkRequest, ConsoleConfig } from '../types';
+import { LogEntry, NetworkRequest, ConsoleConfig, Plugin } from '../types';
 import { STYLES } from './styles';
 import { Draggable } from './draggable';
 
@@ -7,6 +7,7 @@ export class Renderer {
     store: Store;
     dom: any = {};
     config: ConsoleConfig = {};
+    plugins: Plugin[] = [];
 
     constructor(store: Store) {
         this.store = store;
@@ -16,6 +17,19 @@ export class Renderer {
         this.config = config;
         this.applyTheme();
         this.applyTrigger();
+    }
+
+    addPlugin(plugin: Plugin) {
+        this.plugins.push(plugin);
+        const scroll = this.dom.root.querySelector('.odc__tabs-scroll');
+        if (scroll) {
+            const tab = document.createElement('div');
+            tab.className = 'odc__tab';
+            tab.dataset.tab = plugin.metadata.tabId;
+            tab.textContent = plugin.metadata.name;
+            tab.onclick = () => this.switchTab(plugin.metadata.tabId);
+            scroll.appendChild(tab);
+        }
     }
 
     init() {
@@ -115,6 +129,8 @@ export class Renderer {
                 }
             }
         };
+
+        this.dom.tabs = this.dom.root.querySelectorAll('.odc__tab[data-tab]');
         this.dom.ovCloseBtn.onclick = () => this.dom.overlay.style.display = 'none';
 
         this.dom.cmd.addEventListener('keypress', (e: KeyboardEvent) => {
@@ -146,7 +162,7 @@ export class Renderer {
 
     switchTab(tab: string) {
         this.store.state.activeTab = tab;
-        this.dom.tabs.forEach((t: HTMLElement) => {
+        this.dom.root.querySelectorAll('.odc__tab[data-tab]').forEach((t: HTMLElement) => {
             t.classList.toggle('odc__tab--active', t.dataset.tab === tab);
         });
 
@@ -166,6 +182,10 @@ export class Renderer {
             this.dom.inputBox.style.display = tab === 'console' ? '' : 'none';
         }
 
+        if (this.dom.content) {
+            this.dom.content.innerHTML = '';
+            delete this.dom.content.dataset.plugin;
+        }
         this.render();
     }
 
@@ -193,6 +213,15 @@ export class Renderer {
         } else if (tab === 'system') {
             this.dom.content.innerHTML = '';
             this.renderSystem();
+        } else {
+            // Un plugin se dibuja una sola vez al entrar a su pestaña y desde ahí maneja su propio contenido:
+            // redibujarlo en cada actualización del panel le borraría el estado (scroll, foco, lo escrito).
+            const plugin = this.plugins.find(p => p.metadata.tabId === tab);
+            if (plugin && this.dom.content.dataset.plugin !== plugin.metadata.tabId) {
+                this.dom.content.innerHTML = '';
+                this.dom.content.dataset.plugin = plugin.metadata.tabId;
+                plugin.render(this.dom.content);
+            }
         }
     }
 

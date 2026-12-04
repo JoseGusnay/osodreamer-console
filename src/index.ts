@@ -3,7 +3,7 @@ import { Renderer } from './ui/renderer';
 import { ConsoleHook } from './hooks/console';
 import { ErrorHook } from './hooks/error';
 import { NetworkHook } from './hooks/network';
-import { ConsoleConfig } from './types';
+import { ConsoleConfig, Plugin } from './types';
 
 export * from './types';
 
@@ -14,6 +14,7 @@ export default class OsoDreamerConsole {
     errorHook: ErrorHook;
     networkHook: NetworkHook;
     config: ConsoleConfig;
+    plugins: Plugin[] = [];
 
     static init(config?: ConsoleConfig): OsoDreamerConsole {
         return new OsoDreamerConsole(config);
@@ -32,6 +33,14 @@ export default class OsoDreamerConsole {
         this.networkHook = new NetworkHook(this.store);
 
         this.init();
+    }
+
+    use(plugin: Plugin) {
+        this.plugins.push(plugin);
+        plugin.init(this);
+        if (this.renderer) {
+            this.renderer.addPlugin(plugin);
+        }
     }
 
     private init() {
