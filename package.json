@@ -32,12 +32,12 @@
     "license": "MIT",
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/YueYuuta/osodreamer-console.git"
+        "url": "git+https://github.com/JoseGusnay/osodreamer-console.git"
     },
     "bugs": {
-        "url": "https://github.com/YueYuuta/osodreamer-console/issues"
+        "url": "https://github.com/JoseGusnay/osodreamer-console/issues"
     },
-    "homepage": "https://github.com/YueYuuta/osodreamer-console#readme",
+    "homepage": "https://github.com/JoseGusnay/osodreamer-console#readme",
     "devDependencies": {
         "@types/jest": "^29.5.12",
         "@types/node": "^20.11.24",

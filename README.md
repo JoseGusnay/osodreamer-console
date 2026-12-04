@@ -311,4 +311,4 @@ Para ejecutar el proyecto localmente:
 
 ## Licencia
 
-MIT © [YueYuuta](https://github.com/YueYuuta)
+MIT © [JoseGusnay](https://github.com/JoseGusnay)
