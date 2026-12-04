@@ -2,12 +2,18 @@ import { Store } from '../store';
 import { LogEntry, NetworkRequest, ConsoleConfig, Plugin } from '../types';
 import { STYLES } from './styles';
 import { Draggable } from './draggable';
+import { messages, Messages } from '../i18n';
+import { RemoteText } from '../bridge/protocol';
+import { FramesView } from './frames-view';
 
 export class Renderer {
     store: Store;
     dom: any = {};
     config: ConsoleConfig = {};
     plugins: Plugin[] = [];
+    t: Messages = messages();
+    /** Vista de sitios en iframes; solo existe si la configuración trae `frames`. */
+    framesView: FramesView | null = null;
 
     constructor(store: Store) {
         this.store = store;
@@ -15,6 +21,8 @@ export class Renderer {
 
     setConfig(config: ConsoleConfig) {
         this.config = config;
+        this.t = messages(config.locale);
+        this.framesView = config.frames ? new FramesView(this) : null;
         this.applyTheme();
         this.applyTrigger();
     }
@@ -56,34 +64,39 @@ export class Renderer {
     buildDOM() {
         const root = document.createElement('div');
         root.className = 'odc';
+        const t = this.t;
+        const stepsTab = this.framesView ? `<div class="odc__tab" data-tab="steps">${t.tabSteps}</div>` : '';
         root.innerHTML = `
         <div class="odc__trigger" id="odc-btn"><div class="odc__dot"></div></div>
         <div class="odc__panel" id="odc-panel">
             <div class="odc__header">
                 <div class="odc__tabs-scroll">
-                    <div class="odc__tab odc__tab--active" data-tab="console">Console</div>
-                    <div class="odc__tab" data-tab="network">Network</div>
-                    <div class="odc__tab" data-tab="mocks">Mocks</div>
-                    <div class="odc__tab" data-tab="storage">Storage</div>
-                    <div class="odc__tab" data-tab="system">System</div>
+                    ${stepsTab}
+                    <div class="odc__tab odc__tab--active" data-tab="console">${t.tabConsole}</div>
+                    <div class="odc__tab" data-tab="network">${t.tabNetwork}</div>
+                    <div class="odc__tab" data-tab="mocks">${t.tabMocks}</div>
+                    <div class="odc__tab" data-tab="storage">${t.tabStorage}</div>
+                    <div class="odc__tab" data-tab="system">${t.tabSystem}</div>
                 </div>
                 <div class="odc__spacer"></div>
-                <input class="odc__search" id="odc-search" placeholder="Filter..." />
-                <div class="odc__clear" id="odc-clear">
+                <input class="odc__search" id="odc-search" placeholder="${t.filter}" aria-label="${t.filter}" />
+                <div class="odc__clear" id="odc-clear" role="button" tabindex="0" aria-label="${t.clear}" title="${t.clear}">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                 </div>
-                <div class="odc__close" id="odc-close">
+                <div class="odc__close" id="odc-close" role="button" tabindex="0" aria-label="${t.close}" title="${t.close}">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </div>
             </div>
+            <div class="odc__subbar" id="odc-subbar" hidden></div>
+            <div class="odc__focus" id="odc-focus" hidden></div>
             <div class="odc__content" id="odc-content"></div>
             <div class="odc__input-box" id="odc-input-box">
-                <input class="odc__input" id="odc-cmd" placeholder="> Run JS..." />
+                <input class="odc__input" id="odc-cmd" placeholder="${t.runJs}" aria-label="${t.runJs}" />
             </div>
             <div class="odc__overlay" id="odc-overlay">
                 <div class="odc__ov-head">
-                    <span id="odc-ov-title" style="font-weight:bold;max-width:80%;overflow:hidden;text-overflow:ellipsis">Detail</span>
-                    <button id="odc-ov-close" style="background:#ef4444;border:none;color:white;padding:4px 8px;border-radius:4px;cursor:pointer">Close</button>
+                    <span id="odc-ov-title" style="font-weight:bold;max-width:80%;overflow:hidden;text-overflow:ellipsis">${t.detail}</span>
+                    <button id="odc-ov-close" style="background:#ef4444;border:none;color:white;padding:4px 8px;border-radius:4px;cursor:pointer">${t.close}</button>
                 </div>
                 <div class="odc__ov-body" id="odc-ov-body"></div>
             </div>
@@ -105,7 +118,9 @@ export class Renderer {
             closeBtn: root.querySelector('#odc-close'),
             clearBtn: root.querySelector('#odc-clear'),
             ovCloseBtn: root.querySelector('#odc-ov-close'),
-            search: root.querySelector('#odc-search')
+            search: root.querySelector('#odc-search'),
+            subbar: root.querySelector('#odc-subbar'),
+            focus: root.querySelector('#odc-focus')
         };
     }
 
@@ -117,15 +132,15 @@ export class Renderer {
         this.dom.clearBtn.onclick = () => {
             const tab = this.store.state.activeTab;
             if (tab === 'console' || tab === 'network') {
-                if (confirm(`Clear ${tab}?`)) {
+                const tabName = tab === 'console' ? this.t.tabConsole : this.t.tabNetwork;
+                if (confirm(this.t.clearConfirm(tabName))) {
                     if (tab === 'console') this.store.clearLogs();
                     if (tab === 'network') this.store.clearRequests();
                 }
             }
             if (tab === 'mocks') {
-                if (confirm('Delete all Mocks?')) {
-                    this.store.state.mocks = [];
-                    this.store.notify();
+                if (confirm(this.t.deleteMocksConfirm)) {
+                    this.store.clearMocks();
                 }
             }
         };
@@ -151,6 +166,15 @@ export class Renderer {
         this.dom.search.addEventListener('input', (e: Event) => {
             const val = (e.target as HTMLInputElement).value;
             this.store.setSearchQuery(val);
+        });
+
+        [this.dom.closeBtn, this.dom.clearBtn].forEach((btn: HTMLElement) => {
+            btn.addEventListener('keydown', (e: KeyboardEvent) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    btn.click();
+                }
+            });
         });
     }
 
@@ -186,6 +210,7 @@ export class Renderer {
             this.dom.content.innerHTML = '';
             delete this.dom.content.dataset.plugin;
         }
+        this.framesView?.reset();
         this.render();
     }
 
@@ -196,13 +221,16 @@ export class Renderer {
         if (!this.store.state.isOpen) return;
 
         const tab = this.store.state.activeTab;
+        this.framesView?.renderBars();
 
-        if (tab === 'console') {
+        if (this.framesView && (tab === 'console' || tab === 'network' || tab === 'steps')) {
+            this.framesView.render(tab);
+        } else if (tab === 'console') {
             this.renderConsoleTab();
         } else if (tab === 'network') {
             const reqs = this.store.getFilteredRequests();
             this.dom.content.innerHTML = '';
-            if (!reqs.length) this.dom.content.innerHTML = '<div style="padding:20px;text-align:center;color:#52525b">No traffic</div>';
+            if (!reqs.length) this.dom.content.appendChild(this.emptyMessage(this.t.noTraffic));
             reqs.forEach(r => this.renderNetRow(r));
         } else if (tab === 'mocks') {
             this.dom.content.innerHTML = '';
@@ -268,6 +296,11 @@ export class Renderer {
 
 
     renderLogRow(log: LogEntry) {
+        this.dom.content.appendChild(this.buildLogRow(log));
+    }
+
+    /** Fila de un log; `chip` es la etiqueta del sitio de origen (solo con iframes). */
+    buildLogRow(log: LogEntry, chip?: HTMLElement): HTMLElement {
         const row = document.createElement('div');
         row.className = `odc__row odc__row--${log.type} odc__row-anim`;
         const timeStr = log.time.toLocaleTimeString([], { hour12: false }).split(' ')[0];
@@ -277,6 +310,7 @@ export class Renderer {
             html = `<span class="odc__badge" style="background:#ef4444;color:#fff;border-radius:10px;padding:1px 6px;font-size:9px;margin-right:6px;font-weight:bold">${log.count}</span>` + html;
         }
         row.innerHTML = html;
+        if (chip) row.appendChild(chip);
 
         log.args.forEach(arg => {
             const el = this.renderObject(arg);
@@ -301,37 +335,68 @@ export class Renderer {
         };
         row.appendChild(copyBtn);
 
-        this.dom.content.appendChild(row);
+        return row;
     }
 
-    renderNetRow(req: NetworkRequest) {
+    emptyMessage(text: string): HTMLElement {
+        const div = document.createElement('div');
+        div.className = 'odc__empty';
+        div.textContent = text;
+        return div;
+    }
+
+    /** `chip` es la etiqueta del sitio de origen (solo con iframes). */
+    renderNetRow(req: NetworkRequest, chip?: HTMLElement) {
         const row = document.createElement('div');
-        row.className = 'odc__net odc__row-anim';
+        row.className = chip ? 'odc__net odc__net--src odc__row-anim' : 'odc__net odc__row-anim';
         const stClass = (Number(req.status) >= 200 && Number(req.status) < 300) ? 'odc__status--ok' : 'odc__status--err';
         const dur = req.duration > 0 ? `${req.duration}ms` : '...';
 
-        row.innerHTML = `
-        <div class="odc__method">${req.method}</div>
-        <div class="${stClass}" style="font-weight:600;font-size:10px;text-align:center">${req.status}</div>
-        <div class="odc__url">${req.url}</div>
-        <div style="font-size:10px;text-align:right;color:#52525b">${dur}</div>
-    `;
+        const cell = (cls: string, text: string, style = '') => {
+            const div = document.createElement('div');
+            if (cls) div.className = cls;
+            if (style) div.style.cssText = style;
+            div.textContent = text;
+            return div;
+        };
+        if (chip) row.appendChild(chip);
+        row.appendChild(cell('odc__method', req.method));
+        row.appendChild(cell(stClass, String(req.status), 'font-weight:600;font-size:10px;text-align:center'));
+        row.appendChild(cell('odc__url', req.url));
+        row.appendChild(cell('', dur, 'font-size:10px;text-align:right;color:#a1a1aa'));
         row.onclick = () => this.showDetail(req);
         this.dom.content.appendChild(row);
     }
 
     showDetail(data: any) {
-        this.dom.ovTitle.textContent = data.url ? data.method + ' ' + data.url : 'Detalle';
+        const t = this.t;
+        this.dom.ovTitle.textContent = data.url ? data.method + ' ' + data.url : t.detail;
         this.dom.ovBody.innerHTML = '';
 
-        const add = (label: string, content: any) => {
+        const add = (label: string, content: any, asPairs = false) => {
             const div = document.createElement('div');
-            div.innerHTML = `<div class="odc__section">${label}</div>`;
+            const title = document.createElement('div');
+            title.className = 'odc__section';
+            title.textContent = label;
+            div.appendChild(title);
             if (!content || (typeof content === 'object' && !Object.keys(content).length)) {
-                div.innerHTML += '<span style="color:#52525b">Empty</span>';
-            } else if (label.includes('Headers') || label.includes('Params')) {
+                const empty = document.createElement('span');
+                empty.style.color = '#a1a1aa';
+                empty.textContent = t.empty;
+                div.appendChild(empty);
+            } else if (asPairs) {
                 for (let k in content) {
-                    div.innerHTML += `<div class="odc__kv"><span class="odc__k">${k}:</span><span class="odc__v">${content[k]}</span></div>`;
+                    const kv = document.createElement('div');
+                    kv.className = 'odc__kv';
+                    const key = document.createElement('span');
+                    key.className = 'odc__k';
+                    key.textContent = k + ':';
+                    const val = document.createElement('span');
+                    val.className = 'odc__v';
+                    val.textContent = String(content[k]);
+                    kv.appendChild(key);
+                    kv.appendChild(val);
+                    div.appendChild(kv);
                 }
             } else {
                 div.appendChild(this.renderObject(content));
@@ -340,12 +405,18 @@ export class Renderer {
         };
 
         if (data.type === 'fetch' || data.type === 'xhr') {
-            add('General', { Status: data.status, Time: data.duration + 'ms', Type: data.type.toUpperCase() });
-            add('Request Headers', data.reqHeaders);
-            add('Query Params', data.params);
-            add('Request Body', data.reqBody);
-            add('Response Headers', data.resHeaders);
-            add('Response Body', data.resBody);
+            const general: Record<string, string> = {};
+            const source = this.framesView?.sourceDescription(data.visitId);
+            if (source) general[t.source] = source;
+            general[t.status] = String(data.status);
+            general[t.time] = data.duration + 'ms';
+            general[t.type] = data.type.toUpperCase();
+            add(t.secGeneral, general, true);
+            add(t.secReqHeaders, data.reqHeaders, true);
+            add(t.secParams, data.params, true);
+            add(t.secReqBody, data.reqBody);
+            add(t.secResHeaders, data.resHeaders, true);
+            add(t.secResBody, data.resBody);
         }
         this.dom.overlay.style.display = 'flex';
     }
@@ -499,6 +570,7 @@ export class Renderer {
 
 
         if (typeof obj === 'function') return this._sp(`f ${obj.name || '()'}`, 'od-key');
+        if (obj instanceof RemoteText) return this._sp(obj.text, 'od-key');
 
 
         if (obj instanceof Error) {

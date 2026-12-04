@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shell con iframes</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f4f4f5; }
+  header { display: flex; gap: 8px; align-items: center; padding: 12px 16px; background: #fff; border-bottom: 1px solid #e4e4e7; flex-wrap: wrap; }
+  header button { padding: 8px 12px; border-radius: 999px; border: 1px solid #d4d4d8; background: #fff; cursor: pointer; }
+  header button[aria-current="step"] { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+  iframe { width: 100%; height: calc(100vh - 62px); border: 0; background: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Mi shell</strong>
+  <button data-src="residencia">1. Residencia fiscal</button>
+  <button data-src="debito">2. Tarjeta de débito</button>
+  <button data-src="firma">3. Firma</button>
+</header>
+<iframe id="paso" title="Paso actual"></iframe>
+<script src="../../dist/osodreamer-console.umd.js"></script>
+<script>
+  // Los pasos se sirven desde otro origen (127.0.0.1 en vez de localhost) para probar el caso real.
+  var otro = location.protocol + '//127.0.0.1:' + location.port + '/examples/iframes/';
+  var frames = {};
+  frames[otro + 'residencia.html'] = 'Residencia fiscal';
+  frames[otro + 'debito.html'] = 'Tarjeta de débito';
+  frames[otro + 'firma.html'] = true;
+  OsoDreamerConsole.init({ locale: 'es', frames: frames });
+  console.log('shell lista');
+
+  var iframe = document.getElementById('paso');
+  function ir(nombre) {
+    iframe.src = otro + nombre + '.html';
+    document.querySelectorAll('header button').forEach(function (b) {
+      if (b.dataset.src === nombre) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+    });
+  }
+  document.querySelectorAll('header button').forEach(function (b) { b.onclick = function () { ir(b.dataset.src); }; });
+  ir('residencia');
+</script>
+</body>
+</html>
