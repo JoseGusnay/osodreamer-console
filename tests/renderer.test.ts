@@ -80,15 +80,13 @@ describe('Renderer', () => {
     });
 
     test('renders storage tab', () => {
+        localStorage.setItem('test-key', 'test-value');
         renderer.switchTab('storage');
         renderer.toggle();
 
-        localStorage.setItem('test-key', 'test-value');
-        renderer.render();
-
-        expect(renderer.dom.content.innerHTML).toContain('Local Storage');
-        expect(renderer.dom.content.innerHTML).toContain('test-key');
-        expect(renderer.dom.content.innerHTML).toContain('test-value');
+        expect(renderer.dom.content.textContent).toContain('Local Storage');
+        expect(renderer.dom.content.textContent).toContain('test-key');
+        expect(renderer.dom.content.textContent).toContain('test-value');
 
         localStorage.removeItem('test-key');
     });
@@ -97,8 +95,9 @@ describe('Renderer', () => {
         renderer.switchTab('system');
         renderer.toggle();
 
-        expect(renderer.dom.content.innerHTML).toContain('FPS');
-        expect(renderer.dom.content.innerHTML).toContain('VIEWPORT');
+        expect(renderer.dom.content.textContent).toContain('FPS');
+        expect(renderer.dom.content.textContent).toContain('Screen');
+        expect(renderer.dom.content.textContent).toContain('Browser');
     });
 
     test('applying theme', () => {
@@ -195,55 +194,37 @@ describe('Renderer', () => {
         expect(input.value).toBe('');
     });
 
-    test('renders storage cleanup button logic', () => {
-        jest.useFakeTimers();
+    test('clearing a storage clears it at once and can be undone', () => {
+        localStorage.setItem('a', '1');
         renderer.switchTab('storage');
         renderer.toggle();
 
-        jest.runAllTimers();
+        const clearBtn = Array.from(renderer.dom.content.querySelectorAll('button'))
+            .find((b: any) => b.textContent === 'Clear Local Storage') as HTMLButtonElement;
+        clearBtn.click();
+        expect(localStorage.getItem('a')).toBeNull();
 
-        window.confirm = jest.fn(() => true);
-        const clearSpy = jest.spyOn(Storage.prototype, 'clear').mockImplementation(() => { });
-
-        const clearBtn = document.getElementById('clr-LocalStorage');
-        expect(clearBtn).toBeTruthy();
-
-        clearBtn?.click();
-        expect(clearSpy).toHaveBeenCalled();
+        const undo = renderer.dom.panel.querySelector('.odc__toast button') as HTMLButtonElement;
+        undo.click();
+        expect(localStorage.getItem('a')).toBe('1');
+        localStorage.clear();
     });
 
     test('mocks ui interactions', () => {
-
         store.addMock({ id: '1', active: true, method: 'GET', urlPattern: '/test', status: 200, responseBody: '{}' });
 
         renderer.switchTab('mocks');
         renderer.toggle();
+        expect(renderer.dom.content.textContent).toContain('/test');
 
-
-        expect(renderer.dom.content.innerHTML).toContain('/test');
-
-
-        const toggleBtn = document.querySelector('.odc-toggle-mock') as HTMLElement;
-        toggleBtn.click();
+        const toggle = document.querySelector('.odc__switch') as HTMLElement;
+        expect(toggle.getAttribute('aria-checked')).toBe('true');
+        toggle.click();
         expect(store.state.mocks[0].active).toBe(false);
+        expect(document.querySelector('.odc__switch')?.getAttribute('aria-checked')).toBe('false');
 
-
-        window.confirm = jest.fn(() => true);
-        const delBtn = document.querySelector('.odc-del-mock') as HTMLElement;
-        delBtn.click();
+        (document.querySelector('.odc__mock .odc__ibtn--danger') as HTMLElement).click();
         expect(store.state.mocks.length).toBe(0);
-
-
-        window.prompt = jest.fn()
-            .mockReturnValueOnce('/new-api')
-            .mockReturnValueOnce('201')
-            .mockReturnValueOnce('{"id":1}');
-
-        const addBtn = document.getElementById('odc-add-mock')!;
-        addBtn.click();
-
-        expect(store.state.mocks.length).toBe(1);
-        expect(store.state.mocks[0].urlPattern).toBe('/new-api');
     });
 
     test('renders system tab memory', () => {

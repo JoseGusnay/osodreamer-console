@@ -551,13 +551,13 @@ export class FramesView {
                 tr.appendChild(c);
                 return c;
             };
-            td(String(i + 1), 'odc__muted');
+            td(String(i + 1), 'odc__muted odc__step-num');
             const name = el('span', 'odc__step-name');
             name.appendChild(this.chip(v.id));
             if (this.visitCount(v.frameKey) > 1) name.appendChild(el('span', 'odc__muted', t.visitN(v.seq)));
-            td(name);
+            td(name, 'odc__step-namecell');
             td(v.url, 'odc__muted odc__step-url', t.colSite);
-            td(this.range(v), '', t.colTime);
+            td(this.range(v), 'odc__step-time', t.colTime);
             td(formatDuration((v.endedAt ?? now) - v.startedAt, t), 'odc__num', t.colDuration);
             td(String(stats.logs), 'odc__num', t.colLogs);
             td(stats.failedRequests ? `${stats.failedRequests} ${t.ofN(stats.requests)}` : String(stats.requests),
@@ -565,7 +565,7 @@ export class FramesView {
             const badgeText = state === 'err'
                 ? `✖ ${stats.errors ? t.statusErr(stats.errors) : t.statsFailed(stats.failedRequests)}`
                 : state === 'warn' ? `⚠ ${t.statusWarn(stats.warns)}` : state === 'live' ? `● ${t.statusLive}` : `✓ ${t.statusOk}`;
-            td(el('span', `odc__badge-st odc__badge-st--${state}`, badgeText));
+            td(el('span', `odc__badge-st odc__badge-st--${state}`, badgeText), 'odc__step-state');
             const actions = el('span', 'odc__step-actions');
             ([['console', t.tabConsole], ['network', t.tabNetwork]] as const).forEach(([tab, text]) => {
                 const b = el('button', 'odc__btn', text);

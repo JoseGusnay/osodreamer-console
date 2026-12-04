@@ -5,6 +5,9 @@ import { Draggable } from './draggable';
 import { messages, Messages } from '../i18n';
 import { RemoteText } from '../bridge/protocol';
 import { FramesView } from './frames-view';
+import { MocksView, NO_BODY_STATUS } from './mocks-view';
+import { StorageView } from './storage-view';
+import { button, copyWithFeedback, el, icon, iconButton, toCopyText } from './dom';
 
 export class Renderer {
     store: Store;
@@ -14,6 +17,10 @@ export class Renderer {
     t: Messages = messages();
     /** Vista de sitios en iframes; solo existe si la configuración trae `frames`. */
     framesView: FramesView | null = null;
+    mocksView = new MocksView(this);
+    storageView = new StorageView(this);
+    /** Panel agrandado a toda la altura (útil en el teléfono). */
+    expanded = false;
 
     constructor(store: Store) {
         this.store = store;
@@ -83,6 +90,7 @@ export class Renderer {
                 <div class="odc__clear" id="odc-clear" role="button" tabindex="0" aria-label="${t.clear}" title="${t.clear}">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                 </div>
+                <button type="button" class="odc__expand" id="odc-expand" aria-label="${t.expand}" title="${t.expand}" aria-pressed="false"></button>
                 <div class="odc__close" id="odc-close" role="button" tabindex="0" aria-label="${t.close}" title="${t.close}">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </div>
@@ -93,10 +101,10 @@ export class Renderer {
             <div class="odc__input-box" id="odc-input-box">
                 <input class="odc__input" id="odc-cmd" placeholder="${t.runJs}" aria-label="${t.runJs}" />
             </div>
-            <div class="odc__overlay" id="odc-overlay">
+            <div class="odc__overlay" id="odc-overlay" role="dialog" aria-modal="true" aria-labelledby="odc-ov-title">
                 <div class="odc__ov-head">
-                    <span id="odc-ov-title" style="font-weight:bold;max-width:80%;overflow:hidden;text-overflow:ellipsis">${t.detail}</span>
-                    <button id="odc-ov-close" style="background:#ef4444;border:none;color:white;padding:4px 8px;border-radius:4px;cursor:pointer">${t.close}</button>
+                    <h2 class="odc__ov-title" id="odc-ov-title">${t.detail}</h2>
+                    <button type="button" class="odc__btn odc__ov-close" id="odc-ov-close">${t.close}</button>
                 </div>
                 <div class="odc__ov-body" id="odc-ov-body"></div>
             </div>
@@ -120,8 +128,10 @@ export class Renderer {
             ovCloseBtn: root.querySelector('#odc-ov-close'),
             search: root.querySelector('#odc-search'),
             subbar: root.querySelector('#odc-subbar'),
-            focus: root.querySelector('#odc-focus')
+            focus: root.querySelector('#odc-focus'),
+            expandBtn: root.querySelector('#odc-expand')
         };
+        this.dom.expandBtn.appendChild(icon('expand'));
     }
 
     bindEvents() {
@@ -129,24 +139,47 @@ export class Renderer {
             t.onclick = () => this.switchTab(t.dataset.tab || 'console');
         });
         this.dom.closeBtn.onclick = () => this.toggle();
+        // Borrar no pide confirmación: se borra al instante y se ofrece "Deshacer".
+        // (En muchas webviews confirm() no se muestra y devuelve false, y el botón no haría nada.)
         this.dom.clearBtn.onclick = () => {
             const tab = this.store.state.activeTab;
-            if (tab === 'console' || tab === 'network') {
-                const tabName = tab === 'console' ? this.t.tabConsole : this.t.tabNetwork;
-                if (confirm(this.t.clearConfirm(tabName))) {
-                    if (tab === 'console') this.store.clearLogs();
-                    if (tab === 'network') this.store.clearRequests();
-                }
-            }
-            if (tab === 'mocks') {
-                if (confirm(this.t.deleteMocksConfirm)) {
-                    this.store.clearMocks();
-                }
+            if (tab === 'console') {
+                const saved = this.store.state.logs.slice();
+                if (!saved.length) return;
+                this.store.clearLogs();
+                this.showUndo(this.t.consoleCleared, () => {
+                    this.store.state.logs = saved.concat(this.store.state.logs);
+                    this.repaint();
+                });
+            } else if (tab === 'network') {
+                const saved = { ...this.store.state.reqs };
+                if (!Object.keys(saved).length) return;
+                this.store.clearRequests();
+                this.showUndo(this.t.networkCleared, () => {
+                    this.store.state.reqs = { ...saved, ...this.store.state.reqs };
+                    this.repaint();
+                });
+            } else if (tab === 'mocks') {
+                const saved = this.store.state.mocks.slice();
+                if (!saved.length) return;
+                this.store.clearMocks();
+                this.showUndo(this.t.mocksCleared, () => {
+                    saved.forEach(m => {
+                        if (!this.store.state.mocks.some(x => x.id === m.id)) this.store.addMock(m);
+                    });
+                });
             }
         };
 
         this.dom.tabs = this.dom.root.querySelectorAll('.odc__tab[data-tab]');
-        this.dom.ovCloseBtn.onclick = () => this.dom.overlay.style.display = 'none';
+        this.dom.ovCloseBtn.onclick = () => this.closeDetail();
+        this.dom.overlay.addEventListener('keydown', (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                this.closeDetail();
+            }
+        });
+        this.dom.expandBtn.onclick = () => this.setExpanded(!this.expanded);
 
         this.dom.cmd.addEventListener('keypress', (e: KeyboardEvent) => {
             if (e.key === 'Enter') {
@@ -181,13 +214,84 @@ export class Renderer {
     toggle() {
         this.store.state.isOpen = !this.store.state.isOpen;
         this.dom.panel.classList.toggle('odc__panel--open', this.store.state.isOpen);
+        // Con el panel abierto el botón flotante se esconde: tapaba filas y botones del panel.
+        this.dom.root.classList.toggle('odc--open', this.store.state.isOpen);
         if (this.store.state.isOpen) this.render();
+        else this.dom.btn?.focus?.();
+    }
+
+    setExpanded(on: boolean) {
+        this.expanded = on;
+        this.dom.panel.classList.toggle('odc__panel--expanded', on);
+        const label = on ? this.t.shrink : this.t.expand;
+        this.dom.expandBtn.setAttribute('aria-label', label);
+        this.dom.expandBtn.title = label;
+        this.dom.expandBtn.setAttribute('aria-pressed', String(on));
+        this.dom.expandBtn.innerHTML = '';
+        this.dom.expandBtn.appendChild(icon(on ? 'shrink' : 'expand'));
+    }
+
+    private detailOpener: HTMLElement | null = null;
+
+    private openDetail(title: string) {
+        this.detailOpener = document.activeElement as HTMLElement | null;
+        this.dom.ovTitle.textContent = title;
+        this.dom.ovBody.innerHTML = '';
+        this.dom.ovBody.scrollTop = 0;
+        this.dom.overlay.style.display = 'flex';
+        setTimeout(() => this.dom.ovCloseBtn.focus(), 0);
+    }
+
+    /** Vuelve a dibujar la pestaña desde cero (tras deshacer un borrado). */
+    repaint() {
+        this.dom.content.innerHTML = '';
+        delete this.dom.content.dataset.sig;
+        this.renderedLogCount = 0;
+        this.framesView?.reset();
+        this.store.notify();
+        this.render();
+    }
+
+    private undoTimer: ReturnType<typeof setTimeout> | null = null;
+
+    /** Aviso breve abajo del panel con la acción "Deshacer". */
+    showUndo(text: string, undo: () => void) {
+        let toast = this.dom.toast as HTMLElement | undefined;
+        if (!toast) {
+            toast = el('div', 'odc__toast');
+            toast.setAttribute('role', 'status');
+            this.dom.panel.appendChild(toast);
+            this.dom.toast = toast;
+        }
+        toast.innerHTML = '';
+        toast.appendChild(el('span', 'odc__toast-text', text));
+        const hide = () => {
+            toast!.classList.remove('odc__toast--on');
+            if (this.undoTimer) clearTimeout(this.undoTimer);
+            this.undoTimer = null;
+        };
+        toast.appendChild(button(this.t.undo, 'odc__btn odc__btn--link', () => {
+            hide();
+            undo();
+        }));
+        toast.classList.add('odc__toast--on');
+        if (this.undoTimer) clearTimeout(this.undoTimer);
+        this.undoTimer = setTimeout(hide, 6000);
+    }
+
+    closeDetail() {
+        this.dom.overlay.style.display = 'none';
+        const back = this.detailOpener;
+        this.detailOpener = null;
+        if (back && back.isConnected) back.focus();
     }
 
     switchTab(tab: string) {
         this.store.state.activeTab = tab;
         this.dom.root.querySelectorAll('.odc__tab[data-tab]').forEach((t: HTMLElement) => {
-            t.classList.toggle('odc__tab--active', t.dataset.tab === tab);
+            const active = t.dataset.tab === tab;
+            t.classList.toggle('odc__tab--active', active);
+            if (active) t.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         });
 
 
@@ -209,7 +313,9 @@ export class Renderer {
         if (this.dom.content) {
             this.dom.content.innerHTML = '';
             delete this.dom.content.dataset.plugin;
+            delete this.dom.content.dataset.sig;
         }
+        if (tab !== 'mocks') this.mocksView.discard();
         this.framesView?.reset();
         this.render();
     }
@@ -233,11 +339,10 @@ export class Renderer {
             if (!reqs.length) this.dom.content.appendChild(this.emptyMessage(this.t.noTraffic));
             reqs.forEach(r => this.renderNetRow(r));
         } else if (tab === 'mocks') {
-            this.dom.content.innerHTML = '';
-            this.renderMocks();
+            this.mocksView.render(this.dom.content);
         } else if (tab === 'storage') {
-            this.dom.content.innerHTML = '';
-            this.renderStorage();
+            // Se dibuja al entrar y con "Actualizar": redibujarlo con cada log movería la lista.
+            if (!this.dom.content.childElementCount) this.storageView.render(this.dom.content);
         } else if (tab === 'system') {
             this.dom.content.innerHTML = '';
             this.renderSystem();
@@ -305,34 +410,20 @@ export class Renderer {
         row.className = `odc__row odc__row--${log.type} odc__row-anim`;
         const timeStr = log.time.toLocaleTimeString([], { hour12: false }).split(' ')[0];
 
-        let html = `<span class="odc__time">${timeStr}</span>`;
-        if (log.count && log.count > 1) {
-            html = `<span class="odc__badge" style="background:#ef4444;color:#fff;border-radius:10px;padding:1px 6px;font-size:9px;margin-right:6px;font-weight:bold">${log.count}</span>` + html;
-        }
-        row.innerHTML = html;
-        if (chip) row.appendChild(chip);
+        // Datos de la fila (repeticiones, hora, origen): en el teléfono van en su propia línea, arriba del mensaje.
+        const meta = el('span', 'odc__meta');
+        if (log.count && log.count > 1) meta.appendChild(el('span', 'odc__badge', String(log.count)));
+        meta.appendChild(el('span', 'odc__time', timeStr));
+        if (chip) meta.appendChild(chip);
+        row.appendChild(meta);
 
-        log.args.forEach(arg => {
-            const el = this.renderObject(arg);
-            el.style.marginRight = '6px';
-            row.appendChild(el);
-        });
+        const body = el('span', 'odc__args');
+        log.args.forEach(arg => body.appendChild(this.renderObject(arg)));
+        row.appendChild(body);
 
-        const copyBtn = document.createElement('div');
-        copyBtn.className = 'odc__copy';
-        copyBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
-        copyBtn.onclick = (e) => {
-            e.stopPropagation();
-            try {
-                const text = log.args.map(a => typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a)).join(' ');
-                navigator.clipboard.writeText(text);
-                const originalIcon = copyBtn.innerHTML;
-                copyBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-                setTimeout(() => copyBtn.innerHTML = originalIcon, 1500);
-            } catch (err) {
-                console.error('Failed to copy', err);
-            }
-        };
+        const copyBtn = iconButton('copy', this.t.copy, () => {
+            copyWithFeedback(copyBtn, log.args.map(a => toCopyText(a)).join(' '), this.t.copied, this.t.copyFailed);
+        }, 'odc__copy');
         row.appendChild(copyBtn);
 
         return row;
@@ -347,206 +438,193 @@ export class Renderer {
 
     /** `chip` es la etiqueta del sitio de origen (solo con iframes). */
     renderNetRow(req: NetworkRequest, chip?: HTMLElement) {
-        const row = document.createElement('div');
-        row.className = chip ? 'odc__net odc__net--src odc__row-anim' : 'odc__net odc__row-anim';
-        const stClass = (Number(req.status) >= 200 && Number(req.status) < 300) ? 'odc__status--ok' : 'odc__status--err';
-        const dur = req.duration > 0 ? `${req.duration}ms` : '...';
+        const row = el('div', chip ? 'odc__net odc__net--src odc__row-anim' : 'odc__net odc__row-anim');
+        row.setAttribute('role', 'button');
+        row.tabIndex = 0;
+        const pending = req.status === '...' || req.status === undefined;
+        const stClass = pending ? 'odc__status odc__status--wait'
+            : (Number(req.status) >= 200 && Number(req.status) < 400) ? 'odc__status odc__status--ok' : 'odc__status odc__status--err';
 
-        const cell = (cls: string, text: string, style = '') => {
-            const div = document.createElement('div');
-            if (cls) div.className = cls;
-            if (style) div.style.cssText = style;
-            div.textContent = text;
-            return div;
-        };
-        if (chip) row.appendChild(chip);
-        row.appendChild(cell('odc__method', req.method));
-        row.appendChild(cell(stClass, String(req.status), 'font-weight:600;font-size:10px;text-align:center'));
-        row.appendChild(cell('odc__url', req.url));
-        row.appendChild(cell('', dur, 'font-size:10px;text-align:right;color:#a1a1aa'));
+        if (chip) {
+            chip.classList.add('odc__net-src');
+            row.appendChild(chip);
+        }
+        row.appendChild(el('span', 'odc__method', req.method));
+        row.appendChild(el('span', stClass, String(req.status)));
+        const url = el('span', 'odc__url', req.url);
+        url.title = req.fullUrl || req.url;
+        row.appendChild(url);
+        row.appendChild(el('span', 'odc__dur', req.duration > 0 ? `${req.duration} ms` : '…'));
+        row.setAttribute('aria-label', `${req.method} ${req.url} ${req.status}`);
         row.onclick = () => this.showDetail(req);
+        row.onkeydown = (e: KeyboardEvent) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                this.showDetail(req);
+            }
+        };
         this.dom.content.appendChild(row);
+    }
+
+    /** Arma el comando cURL de una petición (para repetirla en una terminal). */
+    curlOf(req: NetworkRequest): string {
+        const q = (v: string) => "'" + v.replace(/'/g, "'\\''") + "'";
+        const parts = ['curl', q(req.fullUrl || req.url)];
+        if (req.method && req.method.toUpperCase() !== 'GET') parts.push('-X', req.method.toUpperCase());
+        Object.entries(req.reqHeaders || {}).forEach(([k, v]) => parts.push('-H', q(`${k}: ${v}`)));
+        if (req.reqBody !== null && req.reqBody !== undefined && req.reqBody !== '') {
+            parts.push('--data-raw', q(toCopyText(req.reqBody)));
+        }
+        return parts.join(' ');
     }
 
     showDetail(data: any) {
         const t = this.t;
-        this.dom.ovTitle.textContent = data.url ? data.method + ' ' + data.url : t.detail;
-        this.dom.ovBody.innerHTML = '';
+        this.openDetail(data.url ? data.method + ' ' + data.url : t.detail);
+        const body = this.dom.ovBody as HTMLElement;
 
-        const add = (label: string, content: any, asPairs = false) => {
-            const div = document.createElement('div');
-            const title = document.createElement('div');
-            title.className = 'odc__section';
-            title.textContent = label;
-            div.appendChild(title);
-            if (!content || (typeof content === 'object' && !Object.keys(content).length)) {
-                const empty = document.createElement('span');
-                empty.style.color = '#a1a1aa';
-                empty.textContent = t.empty;
-                div.appendChild(empty);
-            } else if (asPairs) {
-                for (let k in content) {
-                    const kv = document.createElement('div');
-                    kv.className = 'odc__kv';
-                    const key = document.createElement('span');
-                    key.className = 'odc__k';
-                    key.textContent = k + ':';
-                    const val = document.createElement('span');
-                    val.className = 'odc__v';
-                    val.textContent = String(content[k]);
-                    kv.appendChild(key);
-                    kv.appendChild(val);
-                    div.appendChild(kv);
-                }
-            } else {
-                div.appendChild(this.renderObject(content));
+        const section = (label: string, copyValue?: string) => {
+            const sec = el('section', 'odc__detail-sec');
+            const head = el('div', 'odc__detail-head');
+            head.appendChild(el('h3', 'odc__section odc__section--flat', label));
+            if (copyValue !== undefined) {
+                const b = button(t.copy, 'odc__btn odc__btn--sm');
+                b.setAttribute('aria-label', `${t.copy}: ${label}`);
+                b.onclick = () => copyWithFeedback(b, copyValue, t.copied, t.copyFailed);
+                head.appendChild(b);
             }
-            this.dom.ovBody.appendChild(div);
+            sec.appendChild(head);
+            body.appendChild(sec);
+            return sec;
+        };
+        const isEmpty = (v: any) => v === null || v === undefined || v === '' || (typeof v === 'object' && !(v instanceof RemoteText) && !Object.keys(v).length);
+        const emptyNote = () => el('p', 'odc__empty-help', t.empty);
+        const pairs = (sec: HTMLElement, obj: Record<string, unknown>) => {
+            const dl = el('dl', 'odc__kvlist');
+            Object.keys(obj).forEach(k => {
+                const item = el('div', 'odc__kv');
+                item.appendChild(el('dt', 'odc__k', k));
+                item.appendChild(el('dd', 'odc__v', String(obj[k])));
+                dl.appendChild(item);
+            });
+            sec.appendChild(dl);
+        };
+        const pairsSection = (label: string, obj: Record<string, unknown> | undefined) => {
+            const sec = section(label);
+            if (isEmpty(obj)) sec.appendChild(emptyNote());
+            else pairs(sec, obj!);
+        };
+        const valueSection = (label: string, value: unknown) => {
+            if (isEmpty(value)) {
+                section(label).appendChild(emptyNote());
+                return;
+            }
+            const sec = section(label, toCopyText(value));
+            const view = this.renderObject(value);
+            // En el detalle el primer nivel se ve abierto: es lo que se vino a mirar.
+            if (view instanceof HTMLDetailsElement) {
+                view.open = true;
+                view.dispatchEvent(new Event('toggle'));
+            }
+            const box = el('div', 'odc__detail-value');
+            box.appendChild(view);
+            sec.appendChild(box);
         };
 
         if (data.type === 'fetch' || data.type === 'xhr') {
             const general: Record<string, string> = {};
+            general[t.url] = data.fullUrl || data.url;
             const source = this.framesView?.sourceDescription(data.visitId);
             if (source) general[t.source] = source;
+            general[t.method] = String(data.method).toUpperCase();
             general[t.status] = String(data.status);
-            general[t.time] = data.duration + 'ms';
-            general[t.type] = data.type.toUpperCase();
-            add(t.secGeneral, general, true);
-            add(t.secReqHeaders, data.reqHeaders, true);
-            add(t.secParams, data.params, true);
-            add(t.secReqBody, data.reqBody);
-            add(t.secResHeaders, data.resHeaders, true);
-            add(t.secResBody, data.resBody);
+            general[t.time] = data.duration > 0 ? `${data.duration} ms` : '…';
+            general[t.type] = String(data.type).toUpperCase();
+            if (data.resHeaders && data.resHeaders['x-mocked-by']) general[t.mocked] = '✓';
+            pairsSection(t.secGeneral, general);
+
+            const actions = el('div', 'odc__detail-actions');
+            const copyUrl = button(t.copyUrl, 'odc__btn');
+            copyUrl.onclick = () => copyWithFeedback(copyUrl, data.fullUrl || data.url, t.copied, t.copyFailed);
+            const copyCurl = button(t.copyCurl, 'odc__btn');
+            copyCurl.onclick = () => copyWithFeedback(copyCurl, this.curlOf(data), t.copied, t.copyFailed);
+            actions.appendChild(copyUrl);
+            actions.appendChild(copyCurl);
+            actions.appendChild(button(t.mockThis, 'odc__btn', () => this.mockFromRequest(data)));
+            body.insertBefore(actions, body.firstChild);
+
+            pairsSection(t.secReqHeaders, data.reqHeaders);
+            pairsSection(t.secParams, data.params);
+            valueSection(t.secReqBody, data.reqBody);
+            pairsSection(t.secResHeaders, data.resHeaders);
+            valueSection(t.secResBody, data.resBody);
         }
-        this.dom.overlay.style.display = 'flex';
+    }
+
+    /** Abre el formulario de mocks con los datos de una petición ya hecha. */
+    mockFromRequest(req: NetworkRequest) {
+        const status = Number(req.status);
+        this.closeDetail();
+        this.switchTab('mocks');
+        this.mocksView.openForm({
+            method: (req.method || '*').toUpperCase(),
+            urlPattern: req.url,
+            status: status >= 200 && status <= 599 ? status : 200,
+            responseBody: NO_BODY_STATUS.includes(status) || req.resBody === null || req.resBody === undefined ? '' : toCopyText(req.resBody),
+            delay: 0
+        });
+    }
+
+    /** Detalle de un valor guardado (Almacenamiento): completo, con copiar y eliminar. */
+    showValue(key: string, value: string, onDelete: () => void) {
+        const t = this.t;
+        this.openDetail(key);
+        const body = this.dom.ovBody as HTMLElement;
+        const actions = el('div', 'odc__detail-actions');
+        const copy = button(t.copy, 'odc__btn');
+        copy.onclick = () => copyWithFeedback(copy, value, t.copied, t.copyFailed);
+        actions.appendChild(copy);
+        actions.appendChild(el('span', 'odc__grow'));
+        actions.appendChild(button(t.deleteNamed(key), 'odc__btn odc__btn--danger-text', () => {
+            onDelete();
+            this.closeDetail();
+        }));
+        body.appendChild(actions);
+        let parsed: unknown = value;
+        try { parsed = JSON.parse(value); } catch { /* texto plano */ }
+        const box = el('div', 'odc__detail-value');
+        const view = this.renderObject(parsed);
+        if (view instanceof HTMLDetailsElement) {
+            view.open = true;
+            view.dispatchEvent(new Event('toggle'));
+        }
+        if (view.classList.contains('od-str-truncated')) view.className = 'od-str od-str-expanded';
+        box.appendChild(view);
+        body.appendChild(box);
     }
 
     renderSystem() {
-        let mem = 'N/A';
-
-        if ((performance as any)?.memory) mem = Math.round((performance as any).memory.usedJSHeapSize / 1024 / 1024) + ' MB';
-
-        this.dom.content.innerHTML = `
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:15px">
-            <div style="background:rgba(255,255,255,0.05);padding:10px;border-radius:8px;text-align:center">
-                <div style="font-size:10px;color:#71717a">FPS</div>
-                <div style="font-size:20px;font-weight:bold;color:#fff">${this.store.state.fps}</div>
-            </div>
-            <div style="background:rgba(255,255,255,0.05);padding:10px;border-radius:8px;text-align:center">
-                <div style="font-size:10px;color:#71717a">MEMORY</div>
-                <div style="font-size:20px;font-weight:bold;color:#60a5fa">${mem}</div>
-            </div>
-            <div style="background:rgba(255,255,255,0.05);padding:10px;border-radius:8px;text-align:center">
-                <div style="font-size:10px;color:#71717a">VIEWPORT</div>
-                <div style="font-size:16px;color:#fff">${window.innerWidth} x ${window.innerHeight}</div>
-            </div>
-        </div>
-        <div style="padding:0 15px;font-size:10px;color:#52525b;word-break:break-all">${navigator.userAgent}</div>
-      `;
-    }
-
-    renderMocks() {
-        const mocks = this.store.state.mocks;
-        const panel = document.createElement('div');
-        panel.innerHTML = `
-            <div class="odc__section" style="padding:0 12px;display:flex;justify-content:space-between;align-items:center">
-                ACTIVE MOCKS 
-                <button id="odc-add-mock" style="background:#3b82f6;border:none;color:white;padding:4px 8px;border-radius:4px;cursor:pointer;font-size:10px">+ Add</button>
-            </div>
-        `;
-
-        if (mocks.length === 0) {
-            panel.innerHTML += '<div style="padding:12px;color:#52525b;font-style:italic">No active mocks</div>';
-        }
-
-        mocks.forEach(m => {
-            const row = document.createElement('div');
-            row.className = 'odc__row';
-            row.style.justifyContent = 'space-between';
-            row.style.alignItems = 'center';
-
-            row.innerHTML = `
-                <div style="display:flex;flex-direction:column;gap:2px">
-                    <div style="font-weight:bold;color:${m.active ? '#34d399' : '#52525b'}">${m.method.toUpperCase()} ${m.urlPattern}</div>
-                    <div style="font-size:10px;color:#71717a">Status: ${m.status}, Delay: ${m.delay || 0}ms</div>
-                </div>
-                <div style="display:flex;gap:8px">
-                    <button class="odc-toggle-mock" style="background:${m.active ? '#10b981' : '#3f3f46'};border:none;color:white;padding:2px 6px;border-radius:4px;cursor:pointer;font-size:9px">${m.active ? 'ON' : 'OFF'}</button>
-                    <button class="odc-del-mock" style="background:#ef4444;border:none;color:white;padding:2px 6px;border-radius:4px;cursor:pointer;font-size:9px">×</button>
-                </div>
-            `;
-
-            const btnToggle = row.querySelector('.odc-toggle-mock') as HTMLElement;
-            btnToggle.onclick = () => this.store.toggleMock(m.id);
-
-            const btnDel = row.querySelector('.odc-del-mock') as HTMLElement;
-            btnDel.onclick = () => this.store.removeMock(m.id);
-
-            row.onclick = (e) => {
-                if (e.target !== btnToggle && e.target !== btnDel) {
-                    alert(`Response Body:\n${m.responseBody}`);
-                }
-            };
-
-            panel.appendChild(row);
-        });
-
-        const addBtn = panel.querySelector('#odc-add-mock') as HTMLElement;
-        addBtn.onclick = () => {
-            const url = prompt("URL Pattern (e.g. /api/login or *users*):", "/api/test");
-            if (!url) return;
-            const status = prompt("Status Code:", "200");
-            const body = prompt("Response JSON:", '{"success":true}');
-
-            if (url && status && body) {
-                this.store.addMock({
-                    id: Math.random().toString(36).substr(2),
-                    active: true,
-                    method: '*',
-                    urlPattern: url,
-                    status: parseInt(status),
-                    responseBody: body,
-                    delay: 500
-                });
-            }
+        const t = this.t;
+        const mem = (performance as any)?.memory
+            ? Math.round((performance as any).memory.usedJSHeapSize / 1024 / 1024) + ' MB'
+            : t.notAvailable;
+        const content = this.dom.content as HTMLElement;
+        content.innerHTML = '';
+        const grid = el('dl', 'odc__cards odc__cards--sys');
+        const card = (label: string, value: string) => {
+            const c = el('div', 'odc__card');
+            c.appendChild(el('dt', 'odc__card-label', label));
+            c.appendChild(el('dd', 'odc__card-value', value));
+            grid.appendChild(c);
         };
-
-        this.dom.content.appendChild(panel);
-    }
-
-    renderStorage() {
-        const createSec = (title: string, store: Storage) => {
-            const sec = document.createElement('div');
-            sec.innerHTML = `<div class="odc__section" style="padding:0 12px;display:flex;justify-content:space-between">${title} <span style="cursor:pointer;color:#ef4444" id="clr-${title.replace(/ /g, '')}">Clear</span></div>`;
-
-            if (store.length === 0) sec.innerHTML += '<div style="padding:12px;color:#52525b;font-style:italic">Empty</div>';
-
-            for (let i = 0; i < store.length; i++) {
-                const k = store.key(i);
-                if (!k) continue;
-                const row = document.createElement('div');
-                row.className = 'odc__row';
-                row.style.justifyContent = 'space-between';
-                row.innerHTML = `<span style="color:#e4e4e7">${k}</span> <span style="color:#71717a;overflow:hidden;text-overflow:ellipsis;max-width:50%">${store.getItem(k)}</span>`;
-                const btn = document.createElement('span');
-                btn.textContent = '×';
-                btn.style.color = '#ef4444';
-                btn.style.cursor = 'pointer';
-                btn.style.padding = '0 8px';
-                btn.onclick = () => { store.removeItem(k); this.render(); };
-                row.appendChild(btn);
-                sec.appendChild(row);
-            }
-            setTimeout(() => {
-                const clr = sec.querySelector(`#clr-${title.replace(/ /g, '')}`);
-                if (clr) {
-                    (clr as HTMLElement).onclick = () => { if (confirm('Borrar todo?')) { store.clear(); this.render(); } };
-                }
-            }, 0);
-            this.dom.content.appendChild(sec);
-        };
-        createSec('Local Storage', localStorage);
-        createSec('Session Storage', sessionStorage);
+        card(t.sysFps, String(this.store.state.fps));
+        card(t.sysMemory, mem);
+        card(t.sysViewport, `${window.innerWidth} × ${window.innerHeight}`);
+        content.appendChild(grid);
+        const ua = el('div', 'odc__ua');
+        ua.appendChild(el('div', 'odc__card-label', t.sysUserAgent));
+        ua.appendChild(el('div', 'odc__ua-text', navigator.userAgent));
+        content.appendChild(ua);
     }
 
     renderObject(obj: any): HTMLElement {
@@ -638,7 +716,7 @@ export class Renderer {
 
                     if (limit < keys.length) {
                         const moreBtn = document.createElement('div');
-                        moreBtn.textContent = `Show ${Math.min(50, keys.length - limit)} more...`;
+                        moreBtn.textContent = this.t.showMore(Math.min(50, keys.length - limit));
                         moreBtn.style.cursor = 'pointer';
                         moreBtn.style.color = '#60a5fa';
                         moreBtn.style.padding = '4px 0';
