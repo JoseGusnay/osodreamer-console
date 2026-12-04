@@ -10,7 +10,8 @@ export class ErrorHook {
     enable() {
         window.onerror = (message, _source, _lineno, _colno, error) => {
             const msg = typeof message === 'string' ? message : 'Unknown Error';
-            console.error(`Uncaught: ${msg}`, error);
+            // El navegador ya suele empezar el mensaje con "Uncaught": no se repite.
+            console.error(/^uncaught\b/i.test(msg) ? msg : `Uncaught: ${msg}`, error);
             return false;
         };
 

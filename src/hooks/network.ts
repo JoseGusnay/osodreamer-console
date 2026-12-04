@@ -49,7 +49,9 @@ export class NetworkHook {
                     resHeaders: { 'x-mocked-by': 'osodreamer-console' }
                 });
 
-                return new Response(mock.responseBody, {
+                // 204, 205 y 304 no pueden llevar cuerpo: el navegador lanzaría un error.
+                const noBody = [204, 205, 304].includes(mock.status);
+                return new Response(noBody ? null : mock.responseBody, {
                     status: mock.status,
                     headers: { 'Content-Type': 'application/json', 'x-mocked-by': 'osodreamer-console' }
                 });
