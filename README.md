@@ -17,13 +17,16 @@ Perfecta para depuración en móvil, entornos de staging o pruebas en dispositiv
 - 💾 **Visor de Almacenamiento**: Ve y gestiona `localStorage` y `sessionStorage`.
 - 🎨 **Totalmente Personalizable**: Soporte para temas y botón disparador arrastrable.
 - 📱 **Optimizado para Móvil**: Interfaz amigable al tacto.
+- 🧩 **Sitios dentro de iframes**: Una shell que muestra otros sitios en un `<iframe>` ve en su panel la consola, los errores y la red de todos ellos, separados por sitio y por paso. Ver [Sitios dentro de iframes](#sitios-dentro-de-iframes-shell--agente-).
+- 🌍 **Español e inglés**: Opción `locale`.
+- 🔌 **Plugins**: Agrega pestañas propias al panel con `use()`.
 - 🔷 **Listo para TypeScript**: Escrito en TS con definiciones de tipos completas incluidas.
 - 📦 **Cero Dependencias**: Ligero y fácil de integrar.
 
 ## Instalación
 
 ```bash
-npm install osodreamer-console
+npm install osodreamer-web-console
 ```
 
 ## Uso
@@ -89,6 +92,8 @@ Para usarlo directamente en el navegador (vía CDN o UMD):
 | `maxLogs` | `number` | `300` | Número máximo de entradas de log a mantener en memoria. |
 | `theme` | `object` | `{}` | Personalizar colores. |
 | `trigger` | `object` | `{}` | Personalizar el botón flotante. |
+| `locale` | `'en' \| 'es'` | `'en'` | Idioma de la interfaz. |
+| `frames` | `object \| '*'` | — | Sitios (iframes) cuyos logs acepta el panel. Ver [Sitios dentro de iframes](#sitios-dentro-de-iframes-shell--agente-). |
 
 ### Objeto Theme
 ```typescript
@@ -114,11 +119,13 @@ OsoDreamer Console te permite interceptar y simular (mock) peticiones HTTP (`fet
 
 ### 1. API Programática
 
-Puedes programar mocks al inicializar o en tiempo de ejecución.
+Puedes programar mocks al inicializar o en tiempo de ejecución, usando la instancia que devuelve `init()`.
 
 ```typescript
+const consola = OsoDreamerConsole.init();
+
 // Añadir una regla de mock
-OsoDreamerConsole.store.addMock({
+consola.store.addMock({
   id: 'mock-auth',
   active: true,
   method: 'POST', // 'GET', 'POST', 'PUT', 'DELETE' o '*'
@@ -129,7 +136,7 @@ OsoDreamerConsole.store.addMock({
 });
 
 // Mockear un Error 500
-OsoDreamerConsole.store.addMock({
+consola.store.addMock({
   id: 'mock-error',
   active: true,
   method: 'GET',
@@ -140,10 +147,10 @@ OsoDreamerConsole.store.addMock({
 });
 
 // Alternar un mock por ID
-OsoDreamerConsole.store.toggleMock('mock-auth');
+consola.store.toggleMock('mock-auth');
 
 // Eliminar un mock
-OsoDreamerConsole.store.removeMock('mock-error');
+consola.store.removeMock('mock-error');
 ```
 
 ### 2. Gestión desde la UI
@@ -158,6 +165,134 @@ También puedes gestionar mocks visualmente sin escribir código:
     - **Response JSON**: El cuerpo a devolver (e.g., `{"ok":true}`).
 4. Usa el botón **ON/OFF** para habilitar o deshabilitar reglas específicas al instante.
 5. Haz clic en cualquier fila de mock para inspeccionar el cuerpo completo de la respuesta.
+
+## Plugins (pestañas propias) 🔌
+
+Puedes agregar una pestaña tuya al panel con `use()`. Un plugin es un objeto con su nombre, una función `init`
+que recibe la consola y una función `render` que dibuja el contenido de la pestaña:
+
+```typescript
+import OsoDreamerConsole, { Plugin } from 'osodreamer-web-console';
+
+const usuarioPlugin: Plugin = {
+    metadata: { id: 'usuario', name: 'Usuario', tabId: 'usuario' },
+    init(consola) {
+        // Se llama una vez, al hacer use(). Guarda lo que necesites de la consola.
+    },
+    render(container) {
+        // Se llama al entrar a la pestaña. Desde ahí el contenido es tuyo: actualízalo tú cuando cambien tus datos.
+        const pre = document.createElement('pre');
+        pre.textContent = JSON.stringify(miApp.usuario, null, 2);
+        container.appendChild(pre);
+    }
+};
+
+const consola = OsoDreamerConsole.init();
+consola.use(usuarioPlugin);
+```
+
+- `render` se vuelve a llamar solo cuando la persona sale de la pestaña y vuelve a entrar. Los logs y peticiones
+  nuevos no borran tu contenido.
+- Usa `textContent` para mostrar datos, no `innerHTML`, para no ejecutar HTML que venga en ellos.
+
+## Sitios dentro de iframes (shell + agente) 🧩
+
+Si tu página (la **shell**) muestra otros sitios dentro de un `<iframe>`, el navegador no deja que la consola
+de la shell lea lo que pasa adentro cuando el sitio es de otro dominio. Para verlo todo en **un solo panel**:
+
+**1. En la shell**, arranca la consola con `frames`: la lista de sitios a los que les aceptas datos y, si quieres, un alias.
+
+```javascript
+OsoDreamerConsole.init({
+    locale: 'es',
+    frames: {
+        // Clave: inicio de la URL del sitio. Valor: alias, o true para mostrar el dominio.
+        'https://tramites.com/residencia': 'Residencia fiscal',
+        'https://banco.com/debito': 'Tarjeta de débito',
+        'https://firma.com': true
+    }
+});
+```
+
+**2. En cada sitio** que se carga en el iframe, usa `agent()` en vez de `init()`:
+
+```javascript
+import OsoDreamerConsole from 'osodreamer-web-console';
+
+OsoDreamerConsole.agent();
+```
+
+O sin bundler:
+
+```html
+<script src="path/to/osodreamer-console.umd.js"></script>
+<script>
+    OsoDreamerConsole.agent();
+</script>
+```
+
+Llama a `agent()` lo antes posible al cargar el sitio, para no perder los primeros logs y peticiones. Lo que
+pase antes de que la shell conteste se guarda y se manda después.
+
+El agente captura consola, errores y red con el mismo código de siempre, pero no dibuja nada: se lo manda a la
+shell. Si abres el sitio solo (sin shell), o la shell no tiene `frames`, muestra su propio panel como `init()`
+(con `fallback: 'silent'` no muestra nada).
+
+### Cómo se reconoce cada sitio
+
+Cada clave de `frames` es el **inicio de una URL**. Un sitio se reconoce cuando su origen (protocolo, dominio y
+puerto) es exactamente el de la clave y su ruta empieza por la de la clave. Si varias coinciden, gana la más larga:
+
+```javascript
+frames: {
+    'https://tramites.com': 'Trámites',                  // cualquier página de tramites.com
+    'https://tramites.com/residencia': 'Residencia fiscal' // gana para /residencia y lo que cuelga de ella
+}
+```
+
+- Con `true` en vez de un alias, el panel muestra el dominio (por ejemplo `firma.com`).
+- Con `frames: '*'` acepta cualquier sitio y los muestra por su dominio. Úsalo solo para desarrollo.
+- Un iframe que no coincide con ninguna clave (por ejemplo, publicidad) no entra al panel de la shell. Si ese
+  sitio tiene el agente, muestra su propio panel.
+
+### Qué se ve en el panel de la shell
+
+- Cada log y cada petición lleva una etiqueta con el sitio de donde vino, y el filtro **Origen** muestra uno solo.
+- **Lista | Por paso**: en "Por paso", un bloque por cada carga de un sitio, con su resumen (logs, avisos,
+  errores, peticiones). El que tuvo errores se abre solo. Si vuelves a un sitio, aparece como "2ª vez".
+- **Ver todo este paso**: muestra solo ese paso, con filtros por nivel y botones para ir al paso anterior o siguiente.
+- La pestaña **Pasos** resume el recorrido: duración, errores y peticiones fallidas de cada paso.
+- La pestaña **Red** muestra lo mismo que sin iframes: método, estado, tiempo, cabeceras enviadas, parámetros,
+  cuerpo enviado, cabeceras recibidas y respuesta, más el **origen** (sitio y visita) de cada petición.
+- Los mocks que crees en la shell (desde la pestaña Mocks o con `consola.store.addMock`) también se aplican
+  dentro de los iframes, incluidos los que se abren después.
+- Si un sitio navega a otra página dentro del iframe, cuenta como un paso nuevo.
+
+### Opciones de `agent()`
+
+| Opción de `agent()` | Por defecto | Descripción |
+|---|---|---|
+| `shellOrigins` | cualquiera | Orígenes de shell a los que el agente puede mandar sus datos. |
+| `connectTimeout` | `1500` | Milisegundos que espera respuesta de la shell antes de usar el `fallback`. |
+| `fallback` | `'panel'` | Sin shell: `'panel'` muestra su propio panel; `'silent'` no muestra nada. |
+
+Además acepta las mismas opciones que `init()` (`theme`, `trigger`, `locale`, `maxLogs`) para su panel propio.
+
+### Notas
+
+- Los datos viajan con `postMessage`. Los objetos llegan como **copia del momento**; las funciones, nodos del DOM
+  y fechas se muestran como texto. Hay límites de profundidad (6 niveles) y de tamaño (100 claves o elementos,
+  10.000 caracteres por texto). Lo que pasa del límite se marca (`… 50 more`) en vez de perderse en silencio.
+- Las cabeceras de respuesta son las que el propio sitio puede leer: si llama a una API de otro dominio, solo se
+  ven las que esa API expone por CORS (igual que sin iframes).
+- La shell no necesita ser del mismo dominio que los sitios, y los sitios no necesitan configuración de CORS.
+- La shell solo acepta mensajes de los orígenes de `frames` (con `'*'` acepta cualquiera: solo para desarrollo),
+  y cada sitio solo puede escribir en su propia visita. El agente solo manda datos a la ventana padre que
+  respondió al saludo (y, con `shellOrigins`, solo si su origen está en la lista).
+- Sin `frames`, la consola funciona exactamente igual que antes, y `init()` sigue siendo el mismo.
+- Igual que la consola, el agente es **solo para desarrollo**: cárgalo condicionalmente en los sitios.
+- Ejemplo completo: `npm run dev` y abre `http://localhost:5173/examples/iframes/shell.html` (los pasos se
+  sirven desde `127.0.0.1` para que sean de otro origen).
 
 ## Desarrollo
 
