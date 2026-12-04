@@ -170,17 +170,14 @@ export class NetworkHook {
     }
 
     createReq(id: string, urlInput: string, method: string, type: 'fetch' | 'xhr'): NetworkRequest {
-        let url = urlInput;
-        if (typeof url === 'string' && !url.startsWith('http') && window.location) {
-            url = window.location.origin + url;
-        }
-
+        // Resuelve rutas relativas ('/api', './datos.json', 'datos.json') contra la página.
         let urlObj: URL;
         try {
-            urlObj = new URL(url);
+            urlObj = new URL(String(urlInput), window.location?.href);
         } catch {
-            urlObj = new URL('http://unknown/' + url);
+            urlObj = new URL('http://unknown/' + urlInput);
         }
+        const url = urlObj.href;
 
         return {
             id,

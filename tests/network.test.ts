@@ -82,3 +82,16 @@ describe('NetworkHook', () => {
         expect(req.resHeaders['X-Powered-By']).toBe('Test');
     });
 });
+
+describe('NetworkHook relative URLs', () => {
+    test('resolves ./ and bare relative paths against the page', () => {
+        const { NetworkHook } = require('../src/hooks/network');
+        const { Store } = require('../src/store');
+        const hook = new NetworkHook(new Store());
+        const base = window.location.href;
+        expect(hook.createReq('1', './datos.json', 'GET', 'fetch').fullUrl).toBe(new URL('./datos.json', base).href);
+        expect(hook.createReq('2', 'datos.json', 'GET', 'fetch').url).toBe(new URL('datos.json', base).pathname);
+        expect(hook.createReq('3', '/api/x?a=1', 'GET', 'fetch')).toMatchObject({ url: '/api/x', params: { a: '1' } });
+        expect(hook.createReq('4', 'https://banco.com/api', 'GET', 'fetch').fullUrl).toBe('https://banco.com/api');
+    });
+});
